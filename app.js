@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const VERSAO_APP = '1.9.23';
+const VERSAO_APP = '1.9.24';
 // Ambiente: o app publicado em /coletor/teste/ é o de TESTE, com banco local próprio e só fala com o servidor de teste.
 const AMBIENTE = /\/teste\//.test(location.pathname) ? 'TESTE' : 'PRODUCAO';
 const LIMITE_ENVIO = 34 * 1024 * 1024; // acima disso o arquivo fica para envio manual
@@ -1062,7 +1062,8 @@ async function telaAjustes(app) {
         try { const j = await api({ acao: 'ping' }); toast('Conectado. Servidor versão ' + j.versao + '.'); } catch (e) { toast(e.message, 6000); }
       } }),
       h('button', { class: 'bt', text: 'Baixar formulários', onclick: async () => { await salvar(); if (await baixarConfig(false)) location.hash = '#/'; } })),
-    ehAdmin() ? h('a', { class: 'bt sec larga', href: '#/usuarios', text: '👤 Usuários e permissões' }) : null));
+    ehAdmin() ? h('a', { class: 'bt sec larga', href: '#/usuarios', text: '👤 Usuários e permissões' }) : null,
+    ehAdmin() ? h('button', { class: 'bt sec larga', text: '📰 Novidades das versões', onclick: () => caixaNovidades(NOVIDADES, 'Novidades das versões') }) : null));
 
   // Dados da filial: QL e funcionários
   const fLocal = S.ctx.filial ? await funcionariosLocais(S.ctx.filial) : null;
@@ -1078,7 +1079,7 @@ async function telaAjustes(app) {
       h('label', { class: 'bt sec' }, '📋 Atualizar descrições das funções (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('DESC', e.target.files[0]); e.target.value = ''; } })),
       h('label', { class: 'bt sec' }, '🗂️ Atualizar plano base do PGR (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('PLANO', e.target.files[0]); e.target.value = ''; } })),
       h('label', { class: 'bt sec' }, '🏢 Atualizar dados cadastrais das filiais (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('FILIAIS', e.target.files[0]); e.target.value = ''; } }))),
-    !perm('importar') ? null : h('p', { class: 'peq', text: 'Dados cadastrais: coluna FILIAL e as que tiver de RAZÃO SOCIAL, CNPJ, ENDEREÇO, BAIRRO, CEP, CNAE, GRAU DE RISCO, RESPONSÁVEL TÉCNICO, FORMAÇÃO DO RT, REGISTRO DO RT, GERENTE DA UNIDADE e TST DA UNIDADE. Célula vazia não apaga o que já existe.' }),
+    !perm('importar') ? null : h('p', { class: 'peq', text: 'Dados cadastrais: coluna FILIAL e as que tiver de RAZÃO SOCIAL, CNPJ, ENDEREÇO, BAIRRO, CIDADE, UF, CEP, CNAE, GRAU DE RISCO, RESPONSÁVEL TÉCNICO, FORMAÇÃO DO RT, REGISTRO DO RT, GERENTE DA UNIDADE e TST DA UNIDADE. Célula vazia não apaga o que já existe.' }),
     h('p', { class: 'peq', text: 'Descrições das funções (do PGR) no app: ' + (((S.cfg && S.cfg.listas && S.cfg.listas.descricoes) || []).length) + '. Elas preenchem a "Tarefa prescrita" ao escolher a função.' }),
     h('p', { class: 'peq', text: S.ctx.filial ? ('Funcionários da filial ' + S.ctx.filial + ' neste aparelho: ' + (fLocal && fLocal.lista ? fLocal.lista.length + ' (baixado ' + dataHoraBr(fLocal.baixadoEm) + ')' : 'nenhum')) : 'Escolha a filial na tela inicial.' }),
     h('div', { class: 'linha-bts' },
@@ -2213,7 +2214,7 @@ async function editarDadosUnidade(fil, depois) {
   let D;
   try { D = await api({ acao: 'filial-dados', filial: fil }, 60000); } catch (e) { espera(); toast(e.message, 8000); return; }
   espera();
-  const ent = {}, dicas = { 'CNPJ': '14 dígitos', 'CEP': '8 dígitos', 'GRAU DE RISCO': '1 a 4 (NR-04)', 'CNAE': 'Ex.: 47.11-3-01', 'RESPONSÁVEL TÉCNICO': 'Vazio = usa o RT padrão abaixo' };
+  const ent = {}, dicas = { 'UF': 'Ex.: MT', 'CNPJ': '14 dígitos', 'CEP': '8 dígitos', 'GRAU DE RISCO': '1 a 4 (NR-04)', 'CNAE': 'Ex.: 47.11-3-01', 'RESPONSÁVEL TÉCNICO': 'Vazio = usa o RT padrão abaixo' };
   const campos = D.campos.map(c => {
     ent[c.k] = h('input', { class: 'inp', value: c.v || '', placeholder: dicas[c.k] || '', inputmode: /CNPJ|CEP|GRAU/.test(c.k) ? 'numeric' : 'text' });
     return h('label', { class: 'campo cad' }, h('span', { class: 'rot', text: c.r }), ent[c.k]);
@@ -3934,6 +3935,27 @@ function ligarEfeitoClique() {
   }, { passive: true });
 }
 
+/**
+ * Novidades de cada versão (texto aprovado pelo administrador antes de publicar). O aviso abre uma vez para todos
+ * quando o aparelho recebe uma versão que está nesta lista; o histórico completo fica em Ajustes (só administrador).
+ */
+const NOVIDADES = [
+  { v: '1.9.24', data: '02/12/2026', itens: ['Cadastro da filial: agora também com Cidade e Estado (UF).'] }
+];
+function caixaNovidades(lista, titulo) {
+  let f;
+  f = modal(h('div', null,
+    h('h3', { text: titulo }),
+    lista.map(n => h('div', { class: 'novidade' }, h('strong', { text: n.v + ' - ' + n.data }), h('ul', null, n.itens.map(t => h('li', { text: t }))))),
+    h('button', { class: 'bt larga', text: 'Entendi', onclick: () => f() })));
+}
+async function avisarNovidades() {
+  const n = NOVIDADES.find(x => x.v === VERSAO_APP);
+  if (!n || (await DB.kvGet('novidadeVista')) === VERSAO_APP) return;
+  await DB.kvSet('novidadeVista', VERSAO_APP);
+  caixaNovidades([n], 'Novidades da versão ' + n.v);
+}
+
 async function iniciar() {
   S.ajustes = (await DB.kvGet('ajustes')) || S.ajustes;
   aplicarTema();
@@ -3981,6 +4003,7 @@ async function iniciar() {
   }
   atualizarStatus();
   rotear();
+  if (conectado()) setTimeout(() => { if (!location.hash.startsWith('#/r/')) avisarNovidades(); }, 1500);
   if (navigator.onLine && conectado()) {
     await atualizarFormulariosSeVelhos(true);
     sincronizar(false);
