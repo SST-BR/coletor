@@ -583,3 +583,6 @@ details.pgr-grupo > summary::-webkit-details-marker { display: none; }
 @media (min-width: 760px) { .form-dados { grid-template-columns: 1fr 1fr; } }
 .campo.cad { display: flex; flex-direction: column; gap: 3px; border-bottom: 0; padding-bottom: 6px; }
 .campo.cad .inp { width: 100%; }
+
+.novidade { margin: 8px 0 12px; }
+.novidade ul { margin: 4px 0 0; padding-left: 20px; }
