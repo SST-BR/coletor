@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const VERSAO_APP = '1.9.25';
+const VERSAO_APP = '1.9.26';
 // Ambiente: o app publicado em /coletor/teste/ é o de TESTE, com banco local próprio e só fala com o servidor de teste.
 const AMBIENTE = /\/teste\//.test(location.pathname) ? 'TESTE' : 'PRODUCAO';
 const LIMITE_ENVIO = 34 * 1024 * 1024; // acima disso o arquivo fica para envio manual
@@ -2391,21 +2391,25 @@ async function telaPainel(app) {
     area.insertBefore(box, ref);
   }
 
-  async function verificar() {
-    if (!navigator.onLine) { toast('Sem internet.'); return; }
-    toast('Verificando a situação da filial no servidor (até 1 minuto)...', 60000);
+  // silencioso: atualização automática ao abrir o painel (sem avisos na tela)
+  async function verificar(silencioso) {
+    if (!navigator.onLine) { if (silencioso !== true) toast('Sem internet.'); return; }
+    if (silencioso !== true) toast('Verificando a situação da filial no servidor (até 1 minuto)...', 60000);
     try {
       if (qtdPendentes()) await sincronizar(false);
       const j = await api({ acao: 'docs-preparar', filial: fil }, 180000);
       D = Object.assign(j, { em: agoraIso() }); await DB.kvSet('docs:' + fil, D);
       P = await carregarPlanoFilial(fil, true);
-      toast('Situação atualizada.');
-    } catch (e) { toast(e.message, 7000); }
+      if (silencioso !== true) toast('Situação atualizada.');
+    } catch (e) { if (silencioso !== true) toast(e.message, 7000); }
     if (location.hash.startsWith('#/painel')) desenhar();
   }
 
   desenhar();
   if (navigator.onLine) { P = await carregarPlanoFilial(fil, false); if (location.hash.startsWith('#/painel')) desenhar(); }
+  // situação guardada há mais de 10 minutos (ou nunca verificada neste aparelho): atualiza sozinho em segundo plano,
+  // para refletir o que foi feito em outro aparelho (ex.: dados da filial gravados pelo computador)
+  if (navigator.onLine && (!D || !D.em || Date.now() - new Date(D.em).getTime() > 10 * 60000)) verificar(true);
 }
 
 /* ================================= EDITOR ================================= */
