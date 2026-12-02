@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const VERSAO_APP = '1.9.21';
+const VERSAO_APP = '1.9.22';
 // Ambiente: o app publicado em /coletor/teste/ é o de TESTE, com banco local próprio e só fala com o servidor de teste.
 const AMBIENTE = /\/teste\//.test(location.pathname) ? 'TESTE' : 'PRODUCAO';
 const LIMITE_ENVIO = 34 * 1024 * 1024; // acima disso o arquivo fica para envio manual
@@ -1076,7 +1076,9 @@ async function telaAjustes(app) {
       h('label', { class: 'bt sec' }, '📊 Atualizar QL (CSV)', inpQL),
       h('label', { class: 'bt sec' }, '👥 Atualizar funcionários (CSV)', inpFu),
       h('label', { class: 'bt sec' }, '📋 Atualizar descrições das funções (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('DESC', e.target.files[0]); e.target.value = ''; } })),
-      h('label', { class: 'bt sec' }, '🗂️ Atualizar plano base do PGR (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('PLANO', e.target.files[0]); e.target.value = ''; } }))),
+      h('label', { class: 'bt sec' }, '🗂️ Atualizar plano base do PGR (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('PLANO', e.target.files[0]); e.target.value = ''; } })),
+      h('label', { class: 'bt sec' }, '🏢 Atualizar dados cadastrais das filiais (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('FILIAIS', e.target.files[0]); e.target.value = ''; } }))),
+    !perm('importar') ? null : h('p', { class: 'peq', text: 'Dados cadastrais: coluna FILIAL e as que tiver de RAZÃO SOCIAL, CNPJ, ENDEREÇO, BAIRRO, CEP, CNAE, GRAU DE RISCO, RESPONSÁVEL TÉCNICO, FORMAÇÃO DO RT, REGISTRO DO RT, GERENTE DA UNIDADE e TST DA UNIDADE. Célula vazia não apaga o que já existe.' }),
     h('p', { class: 'peq', text: 'Descrições das funções (do PGR) no app: ' + (((S.cfg && S.cfg.listas && S.cfg.listas.descricoes) || []).length) + '. Elas preenchem a "Tarefa prescrita" ao escolher a função.' }),
     h('p', { class: 'peq', text: S.ctx.filial ? ('Funcionários da filial ' + S.ctx.filial + ' neste aparelho: ' + (fLocal && fLocal.lista ? fLocal.lista.length + ' (baixado ' + dataHoraBr(fLocal.baixadoEm) + ')' : 'nenhum')) : 'Escolha a filial na tela inicial.' }),
     h('div', { class: 'linha-bts' },
@@ -1956,6 +1958,39 @@ function avalPontosLux(r) {
   });
 }
 
+/** Ruído por leituras com tempo de exposição (NHO 01, medidor de leitura instantânea): NE, NEN e dose q=5 da jornada. */
+function avalRuidoTempo(r) {
+  const v = r.valores || {}, av = [];
+  const sits = (v.situacoes || []).map(s => {
+    let L = null;
+    if (String(s.laeq || '').trim() && numV(s.laeq) !== null) L = numV(s.laeq);
+    else { const n = String(s.leituras || '').split(/[;\s]+/).map(numV).filter(x => x !== null && x > 0); if (n.length) L = 10 * Math.log10(n.reduce((a, x) => a + Math.pow(10, x / 10), 0) / n.length); }
+    return { d: s.descricao || 'Situação', L, t: numV(s.tempo) || 0 };
+  }).filter(s => s.L !== null && s.t > 0);
+  const J = numV(v.jornada) || 480, soma = sits.reduce((a, s) => a + s.t, 0);
+  let NE = null, NEN = null, D5 = null;
+  if (soma) {
+    NE = 10 * Math.log10(sits.reduce((a, s) => a + s.t * Math.pow(10, s.L / 10), 0) / soma);
+    NEN = NE + 10 * Math.log10(soma / 480);
+    D5 = sits.reduce((a, s) => s.L < 80 ? a : a + (s.t / 60) / (8 / Math.pow(2, (s.L - 85) / 5)), 0) * 100;
+  }
+  if (soma && soma < 0.9 * J) av.push('Os tempos somam ' + Math.round(soma) + ' de ' + J + ' min da jornada: registre as outras situações do dia (ex.: bancada sem a máquina) para o resultado valer para o PGR.');
+  if (soma > J * 1.05) av.push('Os tempos somam ' + Math.round(soma) + ' min, mais que a jornada de ' + J + ' min: confira.');
+  const ci = numV(v.calIni), cf = numV(v.calFim);
+  if (ci !== null && cf !== null && Math.abs(cf - ci) > 1) av.push('A calibração variou mais de 1 dB entre o início e o fim: a medição não é válida (NHO 01).');
+  av.push('Leituras instantâneas com tempo de exposição (NHO 01). Tempos ' + String(v.comoTempo || 'não informados').toLowerCase() + '.' + (v.cenario ? ' Cenário: ' + v.cenario.toLowerCase() + '.' : ''));
+  const pgr = NEN === null ? crit('cinza', 'PGR (NR-09 e NHO 01)', 'Faltam leituras e tempos.')
+    : NEN > 85 ? crit('alto', 'PGR (NR-09 e NHO 01)', 'NEN de ' + mostraNum(r1(NEN)) + ' dB(A), acima do limite de exposição (85 dB(A)). Medidas corretivas e PCA.')
+    : NEN > 82 ? crit('medio', 'PGR (NR-09 e NHO 01)', 'NEN de ' + mostraNum(r1(NEN)) + ' dB(A), acima do nível de ação (82 dB(A)). Medidas preventivas e PCA.')
+    : crit('baixo', 'PGR (NR-09 e NHO 01)', 'NEN de ' + mostraNum(r1(NEN)) + ' dB(A), abaixo do nível de ação.');
+  const lip = D5 === null ? crit('cinza', 'LIP (NR-15, Anexo 1)', 'Sem dados.')
+    : D5 > 100 ? crit('alto', 'LIP (NR-15, Anexo 1)', 'Dose estimada de ' + mostraNum(r1(D5)) + '% na jornada (q=5), acima do limite. Para laudo, confirme com dosimetria.')
+    : crit('baixo', 'LIP (NR-15, Anexo 1)', 'Dose estimada de ' + mostraNum(r1(D5)) + '% na jornada (q=5), dentro do limite.');
+  return { titulo: funcoesDoReg(r) || r.secao || 'Ruído', sub: [r.secao, sits.map(s => s.d + ' ' + mostraNum(r1(s.L)) + ' dB(A) · ' + s.t + ' min').join('; ')].filter(Boolean).join(' · '),
+    nums: [['NE (q=3)', NE === null ? '-' : mostraNum(r1(NE)) + ' dB(A)'], ['NEN', NEN === null ? '-' : mostraNum(r1(NEN)) + ' dB(A)'], ['Dose q=5', D5 === null ? '-' : mostraNum(r1(D5)) + ' %'], ['Tempos', Math.round(soma) + ' de ' + J + ' min']],
+    crits: [pgr, lip], avisos: av };
+}
+
 function avalPontosRuidoPontual(r, limite) {
   return ((r.valores || {}).pontos || []).map(p => {
     const tri = p.tipoLeitura === 'Leitura instantânea (triagem)' || (!String(p.laeq || '').trim() && String(p.leituras || '').trim());
@@ -2014,6 +2049,7 @@ function avalQuimico(r) {
 
 const TIPOS_AMBIENTAIS = [
   { id: 'ruido', nome: 'Ruído (dosimetria)', forms: ['RUIDO_DOSE'], av: r => [avalDosimetria(r)] },
+  { id: 'ruidoTempo', nome: 'Ruído (leituras e tempo)', forms: ['RUIDO_TEMPO'], av: r => [avalRuidoTempo(r)] },
   { id: 'calor', nome: 'Calor (IBUTG)', forms: ['CALOR'], grupo: regs => gruposCalor(regs).map(avalCalorGrupo) },
   { id: 'conforto', nome: 'Conforto térmico', forms: ['CONFORTO_TERMICO'], av: avalPontosConforto },
   { id: 'acustico', nome: 'Ruído pontual (conforto)', forms: ['RUIDO_PONTO'], av: r => avalPontosRuidoPontual(r, 65) },
@@ -2112,6 +2148,8 @@ function cartaoProntidaoPGR(G, D, verificar, fil) {
   const grupos = [];
   (G.itens || []).forEach(i => { let g = grupos.find(x => x.nome === i.g); if (!g) grupos.push(g = { nome: i.g, itens: [] }); g.itens.push(i); });
   function abrir(i) {
+    if (i.acao === 'dados') { editarDadosUnidade(fil, verificar); return; }
+    if (i.form && i.alt && !i.ok && perm('coletar')) { escolherFormRuido(i, verificar); return; }
     if (i.form && !i.ok && perm('coletar')) { novoRegistro(i.form, { secao: i.secao }); return; }
     location.hash = '#/docs';
   }
@@ -2134,6 +2172,57 @@ function cartaoProntidaoPGR(G, D, verificar, fil) {
     }),
     h('p', { class: 'peq', text: 'Obrigatórios impedem a geração. Recomendados melhoram o PGR, mas sem eles o documento mantém o texto do PGR base. Toque em uma avaliação pendente para abri-la já com a seção.' }),
     h('button', { class: 'bt sec larga', text: 'Verificar de novo', onclick: verificar }));
+}
+
+/** Ruído do PGR: dosimetria ou leituras com tempo de exposição (NHO 01). */
+function escolherFormRuido(i, depois) {
+  let f;
+  f = modal(h('div', null,
+    h('h3', { text: 'Ruído - GHE ' + (i.secao || '') }),
+    h('p', { class: 'peq', text: 'O PGR precisa da exposição na jornada. Escolha como avaliar:' }),
+    h('button', { class: 'bt larga', text: '🎧 Dosimetria de jornada (dosímetro)', onclick: () => { f(); novoRegistro(i.form, { secao: i.secao }); } }),
+    h('p', { class: 'peq', text: 'Melhor quando há dosímetro: mede o uso real do dia.' }),
+    h('button', { class: 'bt sec larga', text: '📟 Leituras e tempo de exposição (decibelímetro)', onclick: () => { f(); novoRegistro(i.alt, { secao: i.secao }); } }),
+    h('p', { class: 'peq', text: 'Para exposição intermitente (ex.: serra fita): leituras de cada situação do dia com o tempo em cada uma. Os tempos precisam cobrir a jornada. Faça um registro do dia normal e outro do dia de maior uso, se mudar muito.' }),
+    h('button', { class: 'bt sec', text: 'Cancelar', onclick: () => f() })));
+}
+
+/** Dados cadastrais da filial e responsável técnico, preenchidos no app (aba FILIAIS do servidor). */
+async function editarDadosUnidade(fil, depois) {
+  if (!navigator.onLine) { toast('Precisa de internet para ver e gravar os dados da filial.'); return; }
+  if (!perm('documentos')) { toast('Seu perfil não altera os dados cadastrais. Peça ao administrador.'); return; }
+  let espera = modal(h('div', null, h('div', { class: 'girando' }), h('p', { class: 'modal-txt', text: 'Buscando os dados da filial...' })), { semFechar: true });
+  let D;
+  try { D = await api({ acao: 'filial-dados', filial: fil }, 60000); } catch (e) { espera(); toast(e.message, 8000); return; }
+  espera();
+  const ent = {}, dicas = { 'CNPJ': '14 dígitos', 'CEP': '8 dígitos', 'GRAU DE RISCO': '1 a 4 (NR-04)', 'CNAE': 'Ex.: 47.11-3-01', 'RESPONSÁVEL TÉCNICO': 'Vazio = usa o RT padrão abaixo' };
+  const campos = D.campos.map(c => {
+    ent[c.k] = h('input', { class: 'inp', value: c.v || '', placeholder: dicas[c.k] || '', inputmode: /CNPJ|CEP|GRAU/.test(c.k) ? 'numeric' : 'text' });
+    return h('label', { class: 'campo cad' }, h('span', { class: 'rot', text: c.r }), ent[c.k]);
+  });
+  const rt = D.rtPadrao || {};
+  const rtN = h('input', { class: 'inp', value: rt.nome || '' }), rtF = h('input', { class: 'inp', value: rt.formacao || '', placeholder: 'Ex.: Engenheiro de Segurança do Trabalho' }), rtR = h('input', { class: 'inp', value: rt.registro || '', placeholder: 'Ex.: CREA-MS 000000/D' });
+  let f;
+  async function salvar() {
+    const valores = {}; Object.keys(ent).forEach(k => { valores[k] = ent[k].value.trim(); });
+    const rtNovo = { nome: rtN.value.trim(), formacao: rtF.value.trim(), registro: rtR.value.trim() };
+    const mudouRt = rtNovo.nome !== (rt.nome || '') || rtNovo.formacao !== (rt.formacao || '') || rtNovo.registro !== (rt.registro || '');
+    const e2 = modal(h('div', null, h('div', { class: 'girando' }), h('p', { class: 'modal-txt', text: 'Gravando...' })), { semFechar: true });
+    try {
+      const r = await api({ acao: 'filial-dados-salvar', filial: fil, valores, rtPadrao: mudouRt ? rtNovo : undefined }, 60000);
+      e2(); f(); toast(r.mensagem || 'Dados gravados.');
+      if (depois) depois();
+    } catch (e) { e2(); toast(e.message, 9000); }
+  }
+  f = modal(h('div', null,
+    h('h3', { text: 'Dados da filial ' + fil + (D.nome ? ' - ' + D.nome : '') }),
+    h('p', { class: 'peq', text: 'Saem na capa e na identificação do PGR, da AET e dos laudos. Também dá para enviar todas as filiais de uma vez em Ajustes > "Atualizar dados cadastrais das filiais (CSV)".' }),
+    h('div', { class: 'form-dados' }, campos),
+    h('h4', { text: 'Responsável técnico padrão (todas as filiais sem RT próprio)' }),
+    h('label', { class: 'campo cad' }, h('span', { class: 'rot', text: 'Nome' }), rtN),
+    h('label', { class: 'campo cad' }, h('span', { class: 'rot', text: 'Formação' }), rtF),
+    h('label', { class: 'campo cad' }, h('span', { class: 'rot', text: 'Registro' }), rtR),
+    h('div', { class: 'linha-bts' }, h('button', { class: 'bt sec', text: 'Cancelar', onclick: () => f() }), h('button', { class: 'bt', text: 'Gravar', onclick: salvar }))), { cheio: true });
 }
 
 async function telaPainel(app) {
@@ -3479,7 +3568,7 @@ async function importarArquivoFilial(tipo, arq) {
   if (!arq) return;
   if (!navigator.onLine) { toast('Precisa de internet para enviar o arquivo.'); return; }
   const inteira = tipo === 'DESC' || tipo === 'PLANO';
-  const nomeTipo = tipo === 'QL' ? 'quadro de lotação (QL)' : tipo === 'DESC' ? 'descrições das funções' : tipo === 'PLANO' ? 'plano base do PGR' : 'lista de funcionários';
+  const nomeTipo = tipo === 'FILIAIS' ? 'dados cadastrais das filiais' : tipo === 'QL' ? 'quadro de lotação (QL)' : tipo === 'DESC' ? 'descrições das funções' : tipo === 'PLANO' ? 'plano base do PGR' : 'lista de funcionários';
   let espera = modal(h('div', null, h('div', { class: 'girando' }), h('p', { class: 'modal-txt', text: 'Lendo o arquivo...' })), { semFechar: true });
   let texto;
   try { texto = await lerTextoArquivo(arq); } catch (e) { espera(); toast('Não consegui ler o arquivo: ' + e.message); return; }
@@ -3493,7 +3582,7 @@ async function importarArquivoFilial(tipo, arq) {
     try { j = await previa(soFilial); }
     catch (e) { if (soFilial && /não tem linhas da filial/.test(e.message)) { soFilial = ''; j = await previa(''); } else throw e; }
     espera();
-    const resumoTxt = r => inteira ? (tipo === 'PLANO' ? 'Plano base: ' : 'Descrições: ') + r.antes + ' → ' + r.depois + ' (a tabela inteira é trocada)' : tipo === 'QL'
+    const resumoTxt = r => tipo === 'FILIAIS' ? 'Filial ' + r.filial + ': ' + (r.alterados.length ? r.alterados.length + ' campo(s) mudam (' + r.alterados.join(', ').toLowerCase() + ')' : 'nada muda') + (r.erros.length ? '. Ignorados: ' + r.erros.join('; ') : '') : inteira ? (tipo === 'PLANO' ? 'Plano base: ' : 'Descrições: ') + r.antes + ' → ' + r.depois + ' (a tabela inteira é trocada)' : tipo === 'QL'
       ? 'Filial ' + r.filial + ': ' + r.linhasAntes + ' → ' + r.linhasDepois + ' funções; trabalhadores ' + r.totalAntes + ' → ' + r.totalDepois +
         (r.novas.length ? '. Novas: ' + r.novas.slice(0, 8).join('; ') + (r.novas.length > 8 ? '...' : '') : '') + (r.removidas.length ? '. Saem: ' + r.removidas.slice(0, 8).join('; ') + (r.removidas.length > 8 ? '...' : '') : '')
       : 'Filial ' + r.filial + ': ' + r.antes + ' → ' + r.depois + ' funcionários (' + r.entraram + ' entram, ' + r.sairam + ' saem; ' + r.secoes + ' seções)';
@@ -3504,6 +3593,7 @@ async function importarArquivoFilial(tipo, arq) {
         h('p', { class: 'peq', text: 'Arquivo: ' + arq.name + (inteira ? '' : ' · ' + j.filiaisNoArquivo + ' filial(is) no arquivo.') }),
         h('ul', { class: 'imp-resumo' }, j.resumo.slice(0, 12).map(r => h('li', { text: resumoTxt(r) }))),
         j.resumo.length > 12 ? h('p', { class: 'peq', text: '... e mais ' + (j.resumo.length - 12) + ' filial(is).' }) : null,
+        tipo === 'FILIAIS' && (j.semCadastro || []).length ? h('p', { class: 'peq', text: 'Fora do app (importe o QL delas antes): ' + j.semCadastro.slice(0, 15).join(', ') + (j.semCadastro.length > 15 ? '...' : '') }) : null,
         inteira ? null : h('p', { class: 'peq', text: soFilial ? 'Só a filial ' + soFilial + ' será trocada; as outras continuam como estão.' : 'As filiais do arquivo serão trocadas; as que não estão no arquivo continuam como estão.' }),
         h('div', { class: 'linha-bts' },
           h('button', { class: 'bt sec', text: 'Cancelar', onclick: () => { f(); resolve(null); } }),
@@ -3515,8 +3605,8 @@ async function importarArquivoFilial(tipo, arq) {
     espera = modal(h('div', null, h('div', { class: 'girando' }), h('p', { class: 'modal-txt', text: 'Gravando na planilha...' })), { semFechar: true });
     const fim = await api({ acao: 'importar', tipo, texto, filial: escolha === 'todas' ? '' : escolha, aplicar: true }, 300000);
     espera();
-    toast(inteira ? (tipo === 'PLANO' ? 'Plano base do PGR atualizado: ' : 'Descrições das funções atualizadas: ') + fim.linhas + ' linha(s).' : (tipo === 'QL' ? 'QL atualizado' : 'Lista de funcionários atualizada') + ': ' + fim.linhas + ' linha(s) em ' + fim.filiais.length + ' filial(is).', 6000);
-    if (tipo === 'QL' || tipo === 'DESC') await baixarConfig(true); else if (S.ctx.filial) await baixarFuncionarios(S.ctx.filial, false, true);
+    toast(tipo === 'FILIAIS' ? 'Dados cadastrais gravados em ' + fim.filiais.length + ' filial(is).' : inteira ? (tipo === 'PLANO' ? 'Plano base do PGR atualizado: ' : 'Descrições das funções atualizadas: ') + fim.linhas + ' linha(s).' : (tipo === 'QL' ? 'QL atualizado' : 'Lista de funcionários atualizada') + ': ' + fim.linhas + ' linha(s) em ' + fim.filiais.length + ' filial(is).', 6000);
+    if (tipo === 'FILIAIS') { /* nada a baixar */ } else if (tipo === 'QL' || tipo === 'DESC') await baixarConfig(true); else if (S.ctx.filial) await baixarFuncionarios(S.ctx.filial, false, true);
     rotear();
   } catch (e) { try { espera(); } catch (x) { } toast(e.message, 9000); }
 }
