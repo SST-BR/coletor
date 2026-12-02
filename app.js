@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const VERSAO_APP = '1.9.22';
+const VERSAO_APP = '1.9.23';
 // Ambiente: o app publicado em /coletor/teste/ é o de TESTE, com banco local próprio e só fala com o servidor de teste.
 const AMBIENTE = /\/teste\//.test(location.pathname) ? 'TESTE' : 'PRODUCAO';
 const LIMITE_ENVIO = 34 * 1024 * 1024; // acima disso o arquivo fica para envio manual
@@ -2151,6 +2151,7 @@ function cartaoProntidaoPGR(G, D, verificar, fil) {
     if (i.acao === 'dados') { editarDadosUnidade(fil, verificar); return; }
     if (i.form && i.alt && !i.ok && perm('coletar')) { escolherFormRuido(i, verificar); return; }
     if (i.form && !i.ok && perm('coletar')) { novoRegistro(i.form, { secao: i.secao }); return; }
+    if (i.form && i.ok) { abrirAvaliacaoPGR(i, fil); return; }
     location.hash = '#/docs';
   }
   return h('div', { class: 'cartao pronto ' + (faltam ? 'nao' : 'sim') },
@@ -2172,6 +2173,23 @@ function cartaoProntidaoPGR(G, D, verificar, fil) {
     }),
     h('p', { class: 'peq', text: 'Obrigatórios impedem a geração. Recomendados melhoram o PGR, mas sem eles o documento mantém o texto do PGR base. Toque em uma avaliação pendente para abri-la já com a seção.' }),
     h('button', { class: 'bt sec larga', text: 'Verificar de novo', onclick: verificar }));
+}
+
+/** Item atendido do "Pronto para gerar o PGR?": abre a avaliação (um registro) ou a aba dela em Avaliações ambientais. */
+function abrirAvaliacaoPGR(i, fil) {
+  const forms = [i.form].concat(i.alt ? [i.alt] : []);
+  const S0 = semAcento(i.secao);
+  const daSecao = r => {
+    if (semAcento(r.secao || (r.valores || {}).secao) === S0) return true;
+    const fs = Array.isArray((r.valores || {}).funcoes) ? r.valores.funcoes : String((r.valores || {}).funcoes || '').split(/[;\n]+/);
+    return fs.some(x => { const q = funcaoQualificada(x); return q.s && semAcento(q.s) === S0; });
+  };
+  const regs = registrosVisiveis().filter(r => r.filial === fil && forms.includes(r.form) && daSecao(r));
+  if (regs.length === 1) { location.hash = '#/r/' + regs[0].id; return; }
+  const t = TIPOS_AMBIENTAIS.find(x => x.forms.includes(regs.length ? regs[0].form : i.form));
+  if (t) { S.ambAba = t.id; if (regs.length > 1) toast(regs.length + ' avaliações deste GHE: veja na lista e toque para abrir.'); location.hash = '#/ambiental'; return; }
+  if (regs.length) { location.hash = '#/r/' + regs[0].id; return; }
+  location.hash = '#/docs';
 }
 
 /** Ruído do PGR: dosimetria ou leituras com tempo de exposição (NHO 01). */
