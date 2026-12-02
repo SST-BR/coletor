@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const VERSAO_APP = '1.9.24';
+const VERSAO_APP = '1.9.25';
 // Ambiente: o app publicado em /coletor/teste/ é o de TESTE, com banco local próprio e só fala com o servidor de teste.
 const AMBIENTE = /\/teste\//.test(location.pathname) ? 'TESTE' : 'PRODUCAO';
 const LIMITE_ENVIO = 34 * 1024 * 1024; // acima disso o arquivo fica para envio manual
@@ -1327,6 +1327,14 @@ async function telaDocumentos(app) {
       const d = emissao(); if (!d) return;
       gerar(Object.assign({ tipo: 'SECAO', secao: selSec.value, recorte: Number(selRec.value), dataEmissao: d }, extras()));
     } }));
+    if (podeDocs) {
+      // PGR modelo novo: só libera com os obrigatórios do "Pronto para gerar o PGR?" atendidos
+      const pg = dados && dados.pgr, faltamPgr = pg && pg.totais ? pg.totais.obrigPend : null;
+      caixaGerar.appendChild(h('label', { class: 'rot', text: 'PGR da filial (modelo novo)' }));
+      caixaGerar.appendChild(h('button', { class: 'bt larga', text: faltamPgr ? 'Gerar PGR da filial (faltam ' + faltamPgr + ' obrigatório' + (faltamPgr > 1 ? 's' : '') + ')' : 'Gerar PGR da filial',
+        disabled: faltamPgr === null || faltamPgr > 0, onclick: () => { const d = emissao(); if (d) gerar(Object.assign({ tipo: 'PGR', dataEmissao: d }, extras())); } }));
+      caixaGerar.appendChild(h('p', { class: 'peq', text: faltamPgr === null ? 'Toque em "Atualizar situação" para verificar se o PGR pode ser gerado.' : faltamPgr ? 'Veja o que falta no cartão "Pronto para gerar o PGR?" do Painel.' : 'Inventário por GHE com as avaliações da filial, plano de ação por medida de controle, Word e PDF.' }));
+    }
     caixaGerar.appendChild(h('label', { class: 'rot', text: 'Revisão do PGR (relatório separado)' }));
     caixaGerar.appendChild(h('button', { class: 'bt sec larga', text: 'Gerar relatório de riscos para revisão do PGR', onclick: () => {
       const d = emissao(); if (!d) return;
@@ -1377,14 +1385,15 @@ async function telaDocumentos(app) {
     const p = dados && dados.pendencias;
     if (o.tipo === 'AET' && p && p.total && !(await confirmar('Há ' + p.total + ' pendência(s) de campo (' + (p.semLevantamento || 0) + ' funções sem levantamento, ' + (p.semAtividade || 0) + ' sem análise da atividade, ' +
       (p.semEvidencia || 0) + ' itens da NR-17 sem evidência). Os itens sem evidência entram como "Não evidenciado", com ação de 30 dias. Gerar a AET mesmo assim?', 'Gerar AET'))) return;
-    const aviso = modal(h('div', null, h('h3', { text: o.tipo === 'AET' ? 'Gerando a AET' : o.tipo === 'REVISAO_PGR' ? 'Gerando o relatório de revisão do PGR' : 'Gerando o relatório' }),
+    const aviso = modal(h('div', null, h('h3', { text: o.tipo === 'AET' ? 'Gerando a AET' : o.tipo === 'PGR' ? 'Gerando o PGR' : o.tipo === 'REVISAO_PGR' ? 'Gerando o relatório de revisão do PGR' : 'Gerando o relatório' }),
       h('p', { class: 'modal-txt', text: 'Isso leva de 1 a 3 minutos. Mantenha o app aberto e a internet ligada.' }), h('div', { class: 'girando' })), { semFechar: true });
     try {
       const j = await api(Object.assign({ acao: 'docs-gerar', filial: fil }, o), 340000);
       dados = Object.assign({}, dados || {}, { documentos: j.documentos, em: agoraIso() });
       await DB.kvSet(chaveCache, dados);
       aviso();
-      toast(j.mensagem, 8000);
+      if (o.tipo === 'PGR' && /tratar à parte/.test(j.mensagem || '')) { let fx; fx = modal(h('div', null, h('h3', { text: 'PGR gerado' }), h('p', { class: 'modal-txt', text: j.mensagem }), h('button', { class: 'bt larga', text: 'OK', onclick: () => fx() }))); }
+      else toast(j.mensagem, 8000);
       sel.clear();
       // marca o documento recém-gerado (o PDF, se houver) para enviar
       const recentes = (j.documentos || []).filter(d => Date.now() - new Date(d.em).getTime() < 10 * 60000).slice(0, 2);
@@ -3940,6 +3949,7 @@ function ligarEfeitoClique() {
  * quando o aparelho recebe uma versão que está nesta lista; o histórico completo fica em Ajustes (só administrador).
  */
 const NOVIDADES = [
+  { v: '1.9.25', data: '02/12/2026', itens: ['Documentos: novo botão Gerar PGR da filial, liberado quando o Pronto para gerar o PGR estiver completo.'] },
   { v: '1.9.24', data: '02/12/2026', itens: ['Cadastro da filial: agora também com Cidade e Estado (UF).'] }
 ];
 function caixaNovidades(lista, titulo) {
