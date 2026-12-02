@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const VERSAO_APP = '1.9.23';
+const VERSAO_APP = '1.9.25';
 // Ambiente: o app publicado em /coletor/teste/ é o de TESTE, com banco local próprio e só fala com o servidor de teste.
 const AMBIENTE = /\/teste\//.test(location.pathname) ? 'TESTE' : 'PRODUCAO';
 const LIMITE_ENVIO = 34 * 1024 * 1024; // acima disso o arquivo fica para envio manual
@@ -1062,7 +1062,8 @@ async function telaAjustes(app) {
         try { const j = await api({ acao: 'ping' }); toast('Conectado. Servidor versão ' + j.versao + '.'); } catch (e) { toast(e.message, 6000); }
       } }),
       h('button', { class: 'bt', text: 'Baixar formulários', onclick: async () => { await salvar(); if (await baixarConfig(false)) location.hash = '#/'; } })),
-    ehAdmin() ? h('a', { class: 'bt sec larga', href: '#/usuarios', text: '👤 Usuários e permissões' }) : null));
+    ehAdmin() ? h('a', { class: 'bt sec larga', href: '#/usuarios', text: '👤 Usuários e permissões' }) : null,
+    ehAdmin() ? h('button', { class: 'bt sec larga', text: '📰 Novidades das versões', onclick: () => caixaNovidades(NOVIDADES, 'Novidades das versões') }) : null));
 
   // Dados da filial: QL e funcionários
   const fLocal = S.ctx.filial ? await funcionariosLocais(S.ctx.filial) : null;
@@ -1078,7 +1079,7 @@ async function telaAjustes(app) {
       h('label', { class: 'bt sec' }, '📋 Atualizar descrições das funções (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('DESC', e.target.files[0]); e.target.value = ''; } })),
       h('label', { class: 'bt sec' }, '🗂️ Atualizar plano base do PGR (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('PLANO', e.target.files[0]); e.target.value = ''; } })),
       h('label', { class: 'bt sec' }, '🏢 Atualizar dados cadastrais das filiais (CSV)', h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: e => { importarArquivoFilial('FILIAIS', e.target.files[0]); e.target.value = ''; } }))),
-    !perm('importar') ? null : h('p', { class: 'peq', text: 'Dados cadastrais: coluna FILIAL e as que tiver de RAZÃO SOCIAL, CNPJ, ENDEREÇO, BAIRRO, CEP, CNAE, GRAU DE RISCO, RESPONSÁVEL TÉCNICO, FORMAÇÃO DO RT, REGISTRO DO RT, GERENTE DA UNIDADE e TST DA UNIDADE. Célula vazia não apaga o que já existe.' }),
+    !perm('importar') ? null : h('p', { class: 'peq', text: 'Dados cadastrais: coluna FILIAL e as que tiver de RAZÃO SOCIAL, CNPJ, ENDEREÇO, BAIRRO, CIDADE, UF, CEP, CNAE, GRAU DE RISCO, RESPONSÁVEL TÉCNICO, FORMAÇÃO DO RT, REGISTRO DO RT, GERENTE DA UNIDADE e TST DA UNIDADE. Célula vazia não apaga o que já existe.' }),
     h('p', { class: 'peq', text: 'Descrições das funções (do PGR) no app: ' + (((S.cfg && S.cfg.listas && S.cfg.listas.descricoes) || []).length) + '. Elas preenchem a "Tarefa prescrita" ao escolher a função.' }),
     h('p', { class: 'peq', text: S.ctx.filial ? ('Funcionários da filial ' + S.ctx.filial + ' neste aparelho: ' + (fLocal && fLocal.lista ? fLocal.lista.length + ' (baixado ' + dataHoraBr(fLocal.baixadoEm) + ')' : 'nenhum')) : 'Escolha a filial na tela inicial.' }),
     h('div', { class: 'linha-bts' },
@@ -1326,6 +1327,14 @@ async function telaDocumentos(app) {
       const d = emissao(); if (!d) return;
       gerar(Object.assign({ tipo: 'SECAO', secao: selSec.value, recorte: Number(selRec.value), dataEmissao: d }, extras()));
     } }));
+    if (podeDocs) {
+      // PGR modelo novo: só libera com os obrigatórios do "Pronto para gerar o PGR?" atendidos
+      const pg = dados && dados.pgr, faltamPgr = pg && pg.totais ? pg.totais.obrigPend : null;
+      caixaGerar.appendChild(h('label', { class: 'rot', text: 'PGR da filial (modelo novo)' }));
+      caixaGerar.appendChild(h('button', { class: 'bt larga', text: faltamPgr ? 'Gerar PGR da filial (faltam ' + faltamPgr + ' obrigatório' + (faltamPgr > 1 ? 's' : '') + ')' : 'Gerar PGR da filial',
+        disabled: faltamPgr === null || faltamPgr > 0, onclick: () => { const d = emissao(); if (d) gerar(Object.assign({ tipo: 'PGR', dataEmissao: d }, extras())); } }));
+      caixaGerar.appendChild(h('p', { class: 'peq', text: faltamPgr === null ? 'Toque em "Atualizar situação" para verificar se o PGR pode ser gerado.' : faltamPgr ? 'Veja o que falta no cartão "Pronto para gerar o PGR?" do Painel.' : 'Inventário por GHE com as avaliações da filial, plano de ação por medida de controle, Word e PDF.' }));
+    }
     caixaGerar.appendChild(h('label', { class: 'rot', text: 'Revisão do PGR (relatório separado)' }));
     caixaGerar.appendChild(h('button', { class: 'bt sec larga', text: 'Gerar relatório de riscos para revisão do PGR', onclick: () => {
       const d = emissao(); if (!d) return;
@@ -1376,14 +1385,15 @@ async function telaDocumentos(app) {
     const p = dados && dados.pendencias;
     if (o.tipo === 'AET' && p && p.total && !(await confirmar('Há ' + p.total + ' pendência(s) de campo (' + (p.semLevantamento || 0) + ' funções sem levantamento, ' + (p.semAtividade || 0) + ' sem análise da atividade, ' +
       (p.semEvidencia || 0) + ' itens da NR-17 sem evidência). Os itens sem evidência entram como "Não evidenciado", com ação de 30 dias. Gerar a AET mesmo assim?', 'Gerar AET'))) return;
-    const aviso = modal(h('div', null, h('h3', { text: o.tipo === 'AET' ? 'Gerando a AET' : o.tipo === 'REVISAO_PGR' ? 'Gerando o relatório de revisão do PGR' : 'Gerando o relatório' }),
+    const aviso = modal(h('div', null, h('h3', { text: o.tipo === 'AET' ? 'Gerando a AET' : o.tipo === 'PGR' ? 'Gerando o PGR' : o.tipo === 'REVISAO_PGR' ? 'Gerando o relatório de revisão do PGR' : 'Gerando o relatório' }),
       h('p', { class: 'modal-txt', text: 'Isso leva de 1 a 3 minutos. Mantenha o app aberto e a internet ligada.' }), h('div', { class: 'girando' })), { semFechar: true });
     try {
       const j = await api(Object.assign({ acao: 'docs-gerar', filial: fil }, o), 340000);
       dados = Object.assign({}, dados || {}, { documentos: j.documentos, em: agoraIso() });
       await DB.kvSet(chaveCache, dados);
       aviso();
-      toast(j.mensagem, 8000);
+      if (o.tipo === 'PGR' && /tratar à parte/.test(j.mensagem || '')) { let fx; fx = modal(h('div', null, h('h3', { text: 'PGR gerado' }), h('p', { class: 'modal-txt', text: j.mensagem }), h('button', { class: 'bt larga', text: 'OK', onclick: () => fx() }))); }
+      else toast(j.mensagem, 8000);
       sel.clear();
       // marca o documento recém-gerado (o PDF, se houver) para enviar
       const recentes = (j.documentos || []).filter(d => Date.now() - new Date(d.em).getTime() < 10 * 60000).slice(0, 2);
@@ -2213,7 +2223,7 @@ async function editarDadosUnidade(fil, depois) {
   let D;
   try { D = await api({ acao: 'filial-dados', filial: fil }, 60000); } catch (e) { espera(); toast(e.message, 8000); return; }
   espera();
-  const ent = {}, dicas = { 'CNPJ': '14 dígitos', 'CEP': '8 dígitos', 'GRAU DE RISCO': '1 a 4 (NR-04)', 'CNAE': 'Ex.: 47.11-3-01', 'RESPONSÁVEL TÉCNICO': 'Vazio = usa o RT padrão abaixo' };
+  const ent = {}, dicas = { 'UF': 'Ex.: MT', 'CNPJ': '14 dígitos', 'CEP': '8 dígitos', 'GRAU DE RISCO': '1 a 4 (NR-04)', 'CNAE': 'Ex.: 47.11-3-01', 'RESPONSÁVEL TÉCNICO': 'Vazio = usa o RT padrão abaixo' };
   const campos = D.campos.map(c => {
     ent[c.k] = h('input', { class: 'inp', value: c.v || '', placeholder: dicas[c.k] || '', inputmode: /CNPJ|CEP|GRAU/.test(c.k) ? 'numeric' : 'text' });
     return h('label', { class: 'campo cad' }, h('span', { class: 'rot', text: c.r }), ent[c.k]);
@@ -3934,6 +3944,27 @@ function ligarEfeitoClique() {
   }, { passive: true });
 }
 
+/**
+ * Novidades de cada versão (texto aprovado pelo administrador antes de publicar). O aviso abre uma vez para todos
+ * quando o aparelho recebe uma versão que está nesta lista; o histórico completo fica em Ajustes (só administrador).
+ */
+const NOVIDADES = [
+  { v: '1.9.24', data: '02/12/2026', itens: ['Cadastro da filial: agora também com Cidade e Estado (UF).'] }
+];
+function caixaNovidades(lista, titulo) {
+  let f;
+  f = modal(h('div', null,
+    h('h3', { text: titulo }),
+    lista.map(n => h('div', { class: 'novidade' }, h('strong', { text: n.v + ' - ' + n.data }), h('ul', null, n.itens.map(t => h('li', { text: t }))))),
+    h('button', { class: 'bt larga', text: 'Entendi', onclick: () => f() })));
+}
+async function avisarNovidades() {
+  const n = NOVIDADES.find(x => x.v === VERSAO_APP);
+  if (!n || (await DB.kvGet('novidadeVista')) === VERSAO_APP) return;
+  await DB.kvSet('novidadeVista', VERSAO_APP);
+  caixaNovidades([n], 'Novidades da versão ' + n.v);
+}
+
 async function iniciar() {
   S.ajustes = (await DB.kvGet('ajustes')) || S.ajustes;
   aplicarTema();
@@ -3981,6 +4012,7 @@ async function iniciar() {
   }
   atualizarStatus();
   rotear();
+  if (conectado()) setTimeout(() => { if (!location.hash.startsWith('#/r/')) avisarNovidades(); }, 1500);
   if (navigator.onLine && conectado()) {
     await atualizarFormulariosSeVelhos(true);
     sincronizar(false);
