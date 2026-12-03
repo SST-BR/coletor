@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const VERSAO_APP = '1.9.26';
+const VERSAO_APP = '1.9.27';
 // Ambiente: o app publicado em /coletor/teste/ é o de TESTE, com banco local próprio e só fala com o servidor de teste.
 const AMBIENTE = /\/teste\//.test(location.pathname) ? 'TESTE' : 'PRODUCAO';
 const LIMITE_ENVIO = 34 * 1024 * 1024; // acima disso o arquivo fica para envio manual
@@ -2159,6 +2159,7 @@ function cartaoProntidaoPGR(G, D, verificar, fil) {
   (G.itens || []).forEach(i => { let g = grupos.find(x => x.nome === i.g); if (!g) grupos.push(g = { nome: i.g, itens: [] }); g.itens.push(i); });
   function abrir(i) {
     if (i.acao === 'dados') { editarDadosUnidade(fil, verificar); return; }
+    if (i.cod && ehAdmin() && (i.na || !i.ok)) { opcoesMedicaoPGR(i, fil, verificar); return; }
     if (i.form && i.alt && !i.ok && perm('coletar')) { escolherFormRuido(i, verificar); return; }
     if (i.form && !i.ok && perm('coletar')) { novoRegistro(i.form, { secao: i.secao }); return; }
     if (i.form && i.ok) { abrirAvaliacaoPGR(i, fil); return; }
@@ -2200,6 +2201,40 @@ function abrirAvaliacaoPGR(i, fil) {
   if (t) { S.ambAba = t.id; if (regs.length > 1) toast(regs.length + ' avaliações deste GHE: veja na lista e toque para abrir.'); location.hash = '#/ambiental'; return; }
   if (regs.length) { location.hash = '#/r/' + regs[0].id; return; }
   location.hash = '#/docs';
+}
+
+/**
+ * Medição do "Pronto para gerar o PGR?" (só administrador): registrar a avaliação ou marcar "Não se aplica nesta filial".
+ * O motivo fica só no registro interno do servidor; no PGR desta filial o risco não aparece no GHE, sem menção no documento.
+ */
+function opcoesMedicaoPGR(i, fil, depois) {
+  let f;
+  const titulo = 'GHE - ' + (i.secao || '') + ': ' + i.t;
+  const enviar = async (remover, motivo) => {
+    if (!navigator.onLine) { toast('Precisa de internet.'); return; }
+    try {
+      await api({ acao: 'pgr-na', filial: fil, secao: i.secao, cod: i.cod, motivo, remover }, 60000);
+      f();
+      toast(remover ? 'A medição voltou a ser exigida. Atualizando a situação...' : 'Marcado: não se aplica nesta filial. Atualizando a situação...', 6000);
+      if (depois) depois();
+    } catch (e) { toast(e.message, 7000); }
+  };
+  if (i.na) {
+    f = modal(h('div', null, h('h3', { text: titulo }),
+      h('p', { class: 'modal-txt', text: i.d }),
+      h('p', { class: 'peq', text: 'Nesta filial o risco não aparece no inventário do PGR deste GHE. O motivo fica só no registro interno.' }),
+      h('button', { class: 'bt sec larga', text: 'Voltar a exigir esta medição', onclick: () => enviar(true) }),
+      h('button', { class: 'bt sec', text: 'Fechar', onclick: () => f() })));
+    return;
+  }
+  const motivo = h('textarea', { class: 'inp', rows: 3, placeholder: 'Motivo. Ex.: padaria sem masseira ou cilindro ruidosos, só forno' });
+  f = modal(h('div', null, h('h3', { text: titulo }),
+    h('button', { class: 'bt larga', text: 'Registrar a avaliação', onclick: () => { f(); if (i.alt) escolherFormRuido(i, depois); else novoRegistro(i.form, { secao: i.secao }); } }),
+    h('p', { class: 'peq', text: 'Ou, se este risco não existe nesta filial:' }),
+    motivo,
+    h('button', { class: 'bt sec larga', text: 'Não se aplica nesta filial', onclick: () => { const m = motivo.value.trim(); if (m.length < 5) { toast('Escreva o motivo.'); return; } enviar(false, m); } }),
+    h('p', { class: 'peq', text: 'O motivo fica só no registro interno. No PGR desta filial o risco sai do inventário deste GHE, sem nenhuma menção no documento. O PGR base e as outras filiais não mudam.' }),
+    h('button', { class: 'bt sec', text: 'Cancelar', onclick: () => f() })));
 }
 
 /** Ruído do PGR: dosimetria ou leituras com tempo de exposição (NHO 01). */
@@ -3953,6 +3988,7 @@ function ligarEfeitoClique() {
  * quando o aparelho recebe uma versão que está nesta lista; o histórico completo fica em Ajustes (só administrador).
  */
 const NOVIDADES = [
+  { v: '1.9.27', data: '03/12/2026', itens: ['Painel: no Pronto para gerar o PGR, o administrador pode marcar uma medição como Não se aplica nesta filial, com o motivo; o risco sai do PGR desta filial sem menção no documento.'] },
   { v: '1.9.25', data: '02/12/2026', itens: ['Documentos: novo botão Gerar PGR da filial, liberado quando o Pronto para gerar o PGR estiver completo.'] },
   { v: '1.9.24', data: '02/12/2026', itens: ['Cadastro da filial: agora também com Cidade e Estado (UF).'] }
 ];
