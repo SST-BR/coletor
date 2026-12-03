@@ -3988,6 +3988,7 @@ function ligarEfeitoClique() {
  * quando o aparelho recebe uma versão que está nesta lista; o histórico completo fica em Ajustes (só administrador).
  */
 const NOVIDADES = [
+  { v: '1.9.27', data: '03/12/2026', itens: ['Painel: no Pronto para gerar o PGR, o administrador pode marcar uma medição como Não se aplica nesta filial, com o motivo; o risco sai do PGR desta filial sem menção no documento.'] },
   { v: '1.9.25', data: '02/12/2026', itens: ['Documentos: novo botão Gerar PGR da filial, liberado quando o Pronto para gerar o PGR estiver completo.'] },
   { v: '1.9.24', data: '02/12/2026', itens: ['Cadastro da filial: agora também com Cidade e Estado (UF).'] }
 ];
